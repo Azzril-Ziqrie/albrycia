@@ -1,6 +1,7 @@
 <?php
 /**
- * Atur password dashboard SEKALI PAKAI. Butuh kode setup (yang disimpan di sini hanya hash-nya),
+ * Atur password dashboard SEKALI PAKAI. Hanya bisa lewat link khusus (set-password.php#kode;
+ * yang disimpan di sini hanya hash kodenya),
  * kedaluwarsa otomatis, dan mati setelah berhasil dipakai. Boleh dihapus setelah selesai.
  */
 require_once __DIR__ . '/_auth.php';
@@ -48,7 +49,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             adminRegisterFailure();
         }
         usleep(500000);
-        $error = 'Kode setup salah.';
+        $error = 'Link tidak valid. Buka link lengkap yang Anda terima.';
     } elseif (strlen($password) < MIN_LENGTH) {
         $error = 'Password minimal ' . MIN_LENGTH . ' karakter.';
     } elseif ($password !== (string)($_POST['confirm'] ?? '')) {
@@ -81,11 +82,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     <?php if ($error !== ''): ?><p role="alert" style="color:#b3261e"><?= htmlspecialchars($error) ?></p><?php endif; ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= htmlspecialchars(adminCsrfToken()) ?>">
-      <label>Kode setup <input name="code" required autocomplete="off"></label>
+      <input type="hidden" name="code" id="code" value="<?= htmlspecialchars((string)($_POST['code'] ?? '')) ?>">
       <label>Password baru <input type="password" name="password" required minlength="<?= MIN_LENGTH ?>" autocomplete="new-password"></label>
       <label>Ulangi password <input type="password" name="confirm" required autocomplete="new-password"></label>
       <button type="submit">Simpan</button>
     </form>
+    <script>
+      // Kode ada di bagian # pada link, jadi tidak ikut tercatat di log server.
+      if (location.hash.length > 1) document.getElementById('code').value = location.hash.slice(1);
+    </script>
   <?php endif; ?>
 </body>
 </html>
