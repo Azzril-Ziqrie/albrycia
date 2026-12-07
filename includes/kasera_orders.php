@@ -38,6 +38,49 @@ function kaseraEnsureColumns(PDO $pdo): void
 }
 
 /**
+ * Riwayat tagihan per order. Pembeli bisa ganti metode lalu membayar tagihan lama,
+ * jadi semua id (beserta nominal saat dibuat) harus tetap dikenali.
+ */
+function kaseraEnsureRequestTable(PDO $pdo): void
+{
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS kasera_requests (
+            request_id VARCHAR(100) NOT NULL PRIMARY KEY,
+            order_id   INT UNSIGNED NOT NULL,
+            amount_idr BIGINT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB'
+    );
+}
+
+/** Simpan sekali; nominal pertama tidak pernah ditimpa. */
+function kaseraRememberRequest(PDO $pdo, int $orderId, string $requestId, int $amountIdr): void
+{
+    if ($requestId === '') {
+        return;
+    }
+    $pdo->prepare('INSERT IGNORE INTO kasera_requests (request_id, order_id, amount_idr) VALUES (:r, :o, :a)')
+        ->execute(['r' => $requestId, 'o' => $orderId, 'a' => $amountIdr]);
+}
+
+/** Nominal yang seharusnya dibayar untuk tagihan ini; null kalau tagihan bukan milik order ini. */
+function kaseraExpectedAmount(PDO $pdo, array $order, string $requestId): ?int
+{
+    if ($requestId === '') {
+        return null;
+    }
+    kaseraEnsureRequestTable($pdo);
+    $stmt = $pdo->prepare('SELECT amount_idr FROM kasera_requests WHERE request_id = :r AND order_id = :o');
+    $stmt->execute(['r' => $requestId, 'o' => (int)$order['id']]);
+    $amount = $stmt->fetchColumn();
+    if ($amount !== false) {
+        return (int)$amount;
+    }
+    // Tagihan yang dibuat sebelum riwayat ada.
+    return $requestId === (string)($order['kasera_payment_request_id'] ?? '') ? kaseraAmountIdr($order) : null;
+}
+
+/**
  * Susun payload payment request. $method (mis. 'qris', 'va_bca') menampilkan
  * metode itu langsung; null = pembeli memilih sendiri di halaman Kasera.
  */
@@ -89,12 +132,16 @@ function kaseraEnsureTransactionForOrder(PDO $pdo, array $order, ?string $method
         kaseraAssertAmountAllowed($order, $method);
     }
     kaseraEnsureColumns($pdo);
+    kaseraEnsureRequestTable($pdo);
+    kaseraRememberRequest($pdo, (int)$order['id'], (string)($order['kasera_payment_request_id'] ?? ''), kaseraAmountIdr($order));
 
     $idempotencyKey = 'order-' . $order['order_number'] . ($method ? '-' . $method : '');
     if (strtolower((string)$order['payment_status']) === 'expired') {
         $idempotencyKey .= '-retry-' . time(); // tagihan lama sudah mati; minta tagihan baru
     }
-    $response = kaseraCreateTransaction(kaseraBuildPayload($order, $method), $idempotencyKey);
+    $payload  = kaseraBuildPayload($order, $method);
+    $response = kaseraCreateTransaction($payload, $idempotencyKey);
+    kaseraRememberRequest($pdo, (int)$order['id'], (string)($response['id'] ?? ''), (int)($response['amount'] ?? $payload['amount']));
 
     kaseraSaveTransaction($pdo, (int)$order['id'], $response, $method);
     return $response;

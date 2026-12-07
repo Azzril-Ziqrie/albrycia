@@ -38,6 +38,9 @@ function headerValue(string $name): string
 
 function hasValidSignature(string $rawBody): bool
 {
+    if (KASERA_WEBHOOK_SECRET === '') {
+        return false; // tanpa secret, siapa pun bisa membuat signature yang cocok
+    }
     $v1 = headerValue('Kasera-Signature-V1');
     if ($v1 !== '') {
         return kaseraVerifyWebhookSignatureV1($rawBody, $v1, KASERA_WEBHOOK_SECRET);
@@ -82,15 +85,16 @@ try {
     $isExpired = in_array($event, EXPIRED_EVENTS, true) || $status === 'expired';
     $orderId   = ($isPaid || $isExpired) ? findOrderId(db(), $orderNumber) : 0;
 
+    // Payload Kasera: data.payment_request_id (data.id dipertahankan sebagai cadangan format lama)
+    $requestId = (string)($data['payment_request_id'] ?? $data['id'] ?? '');
+
     if ($orderId > 0 && $isPaid) {
-        // Payload Kasera: data.payment_request_id (data.id dipertahankan sebagai cadangan format lama)
-        $requestId = (string)($data['payment_request_id'] ?? $data['id'] ?? '');
         if (!kaseraPaymentMatchesOrder(db(), $orderId, $requestId)) {
             logWebhook('Paid event rejected, API check failed for order ' . $orderNumber);
             respond(400, 'Payment verification failed');
         }
         kaseraConfirmPaid(db(), $orderId, $requestId, 'Payment confirmed via Kasera Webhook');
-    } elseif ($orderId > 0) {
+    } elseif ($orderId > 0 && kaseraExpiryIsReal(db(), $orderId, $requestId)) {
         markOrderExpired(db(), $orderId);
     }
     respond(200, json_encode(['status' => 'success', 'message' => 'Webhook processed']));

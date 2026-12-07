@@ -63,13 +63,29 @@ function kaseraPaymentMatchesOrder(PDO $pdo, int $orderId, string $requestId): b
     $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $orderId]);
     $order = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$order || $requestId === '' || $requestId !== (string)($order['kasera_payment_request_id'] ?? '')) {
+    $expected = $order ? kaseraExpectedAmount($pdo, $order, $requestId) : null;
+    if ($expected === null) {
         return false;
     }
 
     $transaction = kaseraGetTransaction($requestId);
     return kaseraIsPaidStatus((string)($transaction['status'] ?? ''))
-        && (int)round((float)($transaction['amount'] ?? 0)) === kaseraAmountIdr($order);
+        && (int)round((float)($transaction['amount'] ?? 0)) === $expected;
+}
+
+/**
+ * Pastikan klaim "kedaluwarsa" benar: harus tagihan yang SEDANG aktif (bukan tagihan lama
+ * yang sudah diganti) dan API Kasera juga menyatakan gagal/kedaluwarsa.
+ */
+function kaseraExpiryIsReal(PDO $pdo, int $orderId, string $requestId): bool
+{
+    $stmt = $pdo->prepare('SELECT kasera_payment_request_id FROM orders WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $orderId]);
+    if ($requestId === '' || $requestId !== (string)$stmt->fetchColumn()) {
+        return false;
+    }
+    $status = strtolower((string)(kaseraGetTransaction($requestId)['status'] ?? ''));
+    return in_array($status, KASERA_FAILED_STATUSES, true);
 }
 
 /** Tandai lunas (idempotent) dan kirim invoice hanya pada konfirmasi pertama. */

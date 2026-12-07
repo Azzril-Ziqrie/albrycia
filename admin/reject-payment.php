@@ -21,12 +21,16 @@ try {
         SET payment_status = 'failed',
             payment_reject_reason = :payment_reject_reason,
             updated_at = NOW()
-        WHERE id = :id
+        WHERE id = :id AND payment_status <> 'paid'
     ");
     $stmt->execute([
         'payment_reject_reason' => $reason !== '' ? $reason : 'Payment proof rejected by admin.',
         'id' => $orderId,
     ]);
+
+    if ($stmt->rowCount() === 0) {
+        throw new Exception('Order is already paid or does not exist.');
+    }
 
     $log = $pdo->prepare("
         INSERT INTO order_status_logs (order_id, status_type, status_value, notes)

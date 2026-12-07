@@ -46,7 +46,7 @@ if (isset($_GET['status'])) {
 }
 
 /* ── pilih metode Kasera (QRIS / VA / e-wallet) ───────── */
-if (!$isOrderPaid && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kasera_method'])) {
+if (in_array(strtolower((string)$order['payment_status']), ['pending', 'expired'], true) && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kasera_method'])) {
     $error = startKaseraPayment($pdo, $order, (string)$_POST['kasera_method']);
 }
 
