@@ -8,7 +8,7 @@ require_once __DIR__ . '/_auth.php';
 
 const SETUP_CODE_HASH = '4495b87aad1b32f05b48cd01eac99b3846b9baf83337e5b1e1bc80730edfef72';
 const SETUP_EXPIRES   = '2026-12-14 23:59:59 Asia/Jakarta';
-const MIN_LENGTH      = 10;
+const MIN_LENGTH      = 8;
 
 $configFile = __DIR__ . '/../config/admin_auth.php';
 $config     = is_file($configFile) ? adminConfig() : [];
